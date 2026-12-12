@@ -34,7 +34,7 @@ jobs:
       - name: Install dependencies
         run: flutter pub get
 
-      - name: Fix missing namespace in plugins
+      - name: Fix namespace and JVM 17 compatibility
         run: |
           python3 -c '
           import glob, re, os
@@ -49,6 +49,24 @@ jobs:
                           text = re.sub(r"android\s*\{", f"android {{\n    namespace \"{pkg}\"", text, count=1)
                           open(bg, "w").write(text)
           '
+          echo "" >> android/gradle.properties
+          echo "kotlin.jvm.target.validation.mode=ignore" >> android/gradle.properties
+          mkdir -p ~/.gradle/init.d
+          cat << 'EOF' > ~/.gradle/init.d/fix_jvm.gradle
+          gradle.projectsEvaluated {
+              allprojects {
+                  tasks.withType(JavaCompile).configureEach {
+                      sourceCompatibility = JavaVersion.VERSION_17.toString()
+                      targetCompatibility = JavaVersion.VERSION_17.toString()
+                  }
+                  tasks.matching { it.class.name.contains("KotlinCompile") }.configureEach { task ->
+                      try {
+                          task.kotlinOptions.jvmTarget = "17"
+                      } catch (Exception ignored) {}
+                  }
+              }
+          }
+          EOF
 
       - name: Build Release APK
         run: flutter build apk --release
