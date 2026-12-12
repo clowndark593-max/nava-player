@@ -33,6 +33,23 @@ jobs:
       - name: Install dependencies
         run: flutter pub get
 
+      - name: Fix missing namespace in plugins
+        run: |
+          python3 -c '
+          import glob, re, os
+          for bg in glob.glob(os.path.expanduser("~/.pub-cache/hosted/pub.dev/*/android/build.gradle")):
+              text = open(bg).read()
+              if "namespace" not in text:
+                  manifest = os.path.join(os.path.dirname(bg), "src/main/AndroidManifest.xml")
+                  if os.path.exists(manifest):
+                      m = re.search(r"package=\"([^\"]+)\"", open(manifest).read())
+                      if m:
+                          pkg = m.group(1)
+                          text = re.sub(r"android\s*\{", f"android {{\n    namespace \"{pkg}\"", text, count=1)
+                          open(bg, "w").write(text)
+                          print("Patched:", bg, "->", pkg)
+          '
+
       - name: Build Release APK
         run: flutter build apk --release
 
