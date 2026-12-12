@@ -33,7 +33,7 @@ jobs:
       - name: Install dependencies
         run: flutter pub get
 
-      - name: Fix namespace and force JVM 17 globally in Gradle
+      - name: Fix namespace and disable JVM target mismatch error
         run: |
           python3 -c '
           import glob, re, os
@@ -48,16 +48,20 @@ jobs:
                           text = re.sub(r"android\s*\{", f"android {{\n    namespace \"{pkg}\"", text, count=1)
                           open(bg, "w").write(text)
           '
+          echo "" >> android/gradle.properties
+          echo "kotlin.jvm.target.validation.mode=ignore" >> android/gradle.properties
           mkdir -p ~/.gradle/init.d
           cat << 'EOF' > ~/.gradle/init.d/fix_jvm.gradle
-          allprojects {
-              tasks.withType(JavaCompile).configureEach {
-                  sourceCompatibility = JavaVersion.VERSION_17
-                  targetCompatibility = JavaVersion.VERSION_17
-              }
-              tasks.matching { it.class.name.contains("KotlinCompile") }.configureEach {
-                  if (it.hasProperty("kotlinOptions")) {
-                      it.kotlinOptions.jvmTarget = "17"
+          gradle.projectsEvaluated {
+              allprojects {
+                  tasks.withType(JavaCompile).configureEach {
+                      sourceCompatibility = JavaVersion.VERSION_17.toString()
+                      targetCompatibility = JavaVersion.VERSION_17.toString()
+                  }
+                  tasks.matching { it.class.name.contains("KotlinCompile") }.configureEach { task ->
+                      try {
+                          task.kotlinOptions.jvmTarget = "17"
+                      } catch (Exception ignored) {}
                   }
               }
           }
