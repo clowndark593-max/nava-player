@@ -33,10 +33,12 @@ jobs:
       - name: Install dependencies
         run: flutter pub get
 
-      - name: Fix missing namespace in plugins
+      - name: Fix namespace and Java/Kotlin JVM 17 compatibility
         run: |
           python3 -c '
           import glob, re, os
+
+          # 1. Patch plugins in pub-cache
           for bg in glob.glob(os.path.expanduser("~/.pub-cache/hosted/pub.dev/*/android/build.gradle")):
               text = open(bg).read()
               if "namespace" not in text:
@@ -46,8 +48,19 @@ jobs:
                       if m:
                           pkg = m.group(1)
                           text = re.sub(r"android\s*\{", f"android {{\n    namespace \"{pkg}\"", text, count=1)
-                          open(bg, "w").write(text)
-                          print("Patched:", bg, "->", pkg)
+              text = text.replace("JavaVersion.VERSION_1_8", "JavaVersion.VERSION_17")
+              text = text.replace("JavaVersion.VERSION_11", "JavaVersion.VERSION_17")
+              text = re.sub(r"jvmTarget\s*=\s*[\x27\"](1\.8|11)[\x27\"]", "jvmTarget = \"17\"", text)
+              open(bg, "w").write(text)
+
+          # 2. Patch app build.gradle / build.gradle.kts
+          for app_bg in ["android/app/build.gradle", "android/app/build.gradle.kts"]:
+              if os.path.exists(app_bg):
+                  text = open(app_bg).read()
+                  text = text.replace("JavaVersion.VERSION_1_8", "JavaVersion.VERSION_17")
+                  text = text.replace("JavaVersion.VERSION_11", "JavaVersion.VERSION_17")
+                  text = re.sub(r"jvmTarget\s*=\s*[\x27\"](1\.8|11)[\x27\"]", "jvmTarget = \"17\"", text)
+                  open(app_bg, "w").write(text)
           '
 
       - name: Build Release APK
