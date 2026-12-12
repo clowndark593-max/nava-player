@@ -37,6 +37,30 @@ jobs:
       - name: Apply custom AndroidManifest
         run: cp AndroidManifest_nava.xml android/app/src/main/AndroidManifest.xml
 
+      - name: Apply custom app icon
+        run: |
+          if ! python3 -c "import PIL" 2>/dev/null; then
+            sudo apt-get update -qq
+            sudo apt-get install -y -qq python3-pil
+          fi
+          python3 -c '
+          import glob, os, shutil
+          from PIL import Image, ImageOps
+          imgs = []
+          for ext in ("png", "jpg", "jpeg", "webp", "PNG", "JPG", "JPEG", "WEBP"):
+              imgs.extend(glob.glob("*." + ext))
+          if imgs:
+              shutil.rmtree("android/app/src/main/res/mipmap-anydpi-v26", ignore_errors=True)
+              icon_path = sorted(imgs)[0]
+              img = Image.open(icon_path).convert("RGBA")
+              sizes = {"mipmap-mdpi": 48, "mipmap-hdpi": 72, "mipmap-xhdpi": 96, "mipmap-xxhdpi": 144, "mipmap-xxxhdpi": 192}
+              for folder, size in sizes.items():
+                  out_dir = "android/app/src/main/res/" + folder
+                  os.makedirs(out_dir, exist_ok=True)
+                  ImageOps.fit(img, (size, size)).save(out_dir + "/ic_launcher.png", "PNG")
+              print("Icon applied:", icon_path)
+          '
+
       - name: Configure Gradle for all plugins
         run: |
           echo "kotlin.jvm.target.validation.mode=ignore" >> android/gradle.properties
