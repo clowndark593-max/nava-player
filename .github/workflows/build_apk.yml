@@ -25,48 +25,57 @@ jobs:
           flutter-version: '3.24.5'
           channel: 'stable'
 
+      - name: Install Android SDK 34
+        run: |
+          SDKMANAGER=$(find "$ANDROID_HOME" -name sdkmanager | head -n 1)
+          yes | "$SDKMANAGER" --licenses > /dev/null 2>&1 || true
+          yes | "$SDKMANAGER" "platforms;android-34" "build-tools;34.0.0"
+
       - name: Generate Android project structure
         run: flutter create . --project-name nava_player --org com.nava.player --platforms android
 
       - name: Apply custom AndroidManifest
         run: cp AndroidManifest_nava.xml android/app/src/main/AndroidManifest.xml
 
-      - name: Install dependencies
-        run: flutter pub get
-
-      - name: Fix namespace and JVM 17 compatibility
+      - name: Configure Gradle for all plugins
         run: |
-          python3 -c '
-          import glob, re, os
-          for bg in glob.glob(os.path.expanduser("~/.pub-cache/hosted/pub.dev/*/android/build.gradle")):
-              text = open(bg).read()
-              if "namespace" not in text:
-                  manifest = os.path.join(os.path.dirname(bg), "src/main/AndroidManifest.xml")
-                  if os.path.exists(manifest):
-                      m = re.search(r"package=\"([^\"]+)\"", open(manifest).read())
-                      if m:
-                          pkg = m.group(1)
-                          text = re.sub(r"android\s*\{", f"android {{\n    namespace \"{pkg}\"", text, count=1)
-                          open(bg, "w").write(text)
-          '
-          echo "" >> android/gradle.properties
           echo "kotlin.jvm.target.validation.mode=ignore" >> android/gradle.properties
-          mkdir -p ~/.gradle/init.d
-          cat << 'EOF' > ~/.gradle/init.d/fix_jvm.gradle
-          gradle.projectsEvaluated {
-              allprojects {
-                  tasks.withType(JavaCompile).configureEach {
-                      sourceCompatibility = JavaVersion.VERSION_17.toString()
-                      targetCompatibility = JavaVersion.VERSION_17.toString()
+          python3 -c '
+          p = "android/build.gradle"
+          s = open(p).read()
+          fix = """
+          subprojects {
+              afterEvaluate { Project proj ->
+                  if (proj.hasProperty("android")) {
+                      proj.android {
+                          compileSdkVersion 34
+                          if (namespace == null) {
+                              def mf = file("${proj.projectDir}/src/main/AndroidManifest.xml")
+                              if (mf.exists()) {
+                                  def m = (mf.getText("UTF-8") =~ /package="([^"]+)"/)
+                                  if (m.find()) {
+                                      namespace m.group(1)
+                                  }
+                              }
+                          }
+                          compileOptions {
+                              sourceCompatibility JavaVersion.VERSION_17
+                              targetCompatibility JavaVersion.VERSION_17
+                          }
+                      }
                   }
-                  tasks.matching { it.class.name.contains("KotlinCompile") }.configureEach { task ->
-                      try {
-                          task.kotlinOptions.jvmTarget = "17"
-                      } catch (Exception ignored) {}
+                  proj.tasks.matching { it.class.name.contains("KotlinCompile") }.configureEach { t ->
+                      try { t.kotlinOptions.jvmTarget = "17" } catch (Exception ignored) {}
                   }
               }
           }
-          EOF
+          """
+          s = s.replace("subprojects {", fix + "\nsubprojects {", 1)
+          open(p, "w").write(s)
+          '
+
+      - name: Install dependencies
+        run: flutter pub get
 
       - name: Build Release APK
         run: flutter build apk --release
